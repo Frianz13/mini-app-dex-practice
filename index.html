@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mini DEX</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0e0b1a;
+      --card: #1a1530;
+      --accent: #ff8ad6;
+      --text: #ece8ff;
+      --muted: #9a90c0;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 30% 0%, #ffffff, #0e0b1a);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid #2c2350;
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.5rem;
+      background: linear-gradient(90deg, var(--accent));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: .8rem;
+      margin-bottom: 18px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 12px;
+      font-weight: 600;
+      transition: .15s;
+    }
+
+    #connectBtn {
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(90deg, var(--accent));
+      color: #1a1530;
+      font-size: 1rem;
+    }
+
+    #connectBtn:hover {
+      opacity: .9;
+    }
+
+    .wallet {
+      font-size: .72rem;
+      color: var(--muted);
+      margin: 10px 0;
+      word-break: break-all;
+    }
+
+    .balances {
+      display: flex;
+      gap: 10px;
+      margin: 16px 0;
+    }
+
+    .bal {
+      flex: 1;
+      background: #13102a;
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+
+    .bal .t {
+      color: var(--muted);
+      font-size: .7rem;
+    }
+
+    .bal .v {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+
+    .swapbox {
+      background: #13102a;
+      border-radius: 14px;
+      padding: 14px;
+      margin-top: 8px;
+    }
+
+    label {
+      font-size: .75rem;
+      color: var(--muted);
+    }
+
+    select,
+    input {
+      width: 100%;
+      margin-top: 4px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid #2c2350;
+      background: #0e0b1a;
+      color: var(--text);
+      font-size: 1rem;
+    }
+
+    #swapBtn {
+      width: 100%;
+      margin-top: 14px;
+      padding: 13px;
+      background: linear-gradient(90deg, var(--accent));
+      color: #1a1530;
+      font-size: 1rem;
+    }
+
+    #swapBtn:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+    }
+
+    #status {
+      margin-top: 14px;
+      font-size: .8rem;
+      min-height: 20px;
+    }
+
+    .pool {
+      text-align: center;
+      font-size: .72rem;
+      color: var(--muted);
+      margin-top: 14px;
+    }
+
+    .corner {
+      text-align: center;
+      margin-top: 16px;
+      font-size: .65rem;
+      color: #5a5080;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="app">
+    <!-- TODO Zahra: put your logo here (e.g. <img src="zfl.png" width="40">) -->
+    <h1>Mini DEX</h1>
+    <div class="sub">Swap ZFL ↔ fUSD · Sepolia Testnet</div>
+
+    <button id="connectBtn">Connect Wallet</button>
+    <div class="wallet" id="wallet"></div>
+
+    <div class="balances">
+      <div class="bal">
+        <div class="t">ZFL</div>
+        <div class="v" id="balZFL">–</div>
+      </div>
+      <div class="bal">
+        <div class="t">fUSD</div>
+        <div class="v" id="balFUSD">–</div>
+      </div>
+    </div>
+
+    <div class="swapbox">
+      <label>Swap direction</label>
+      <select id="dir">
+        <option value="AtoB">ZFL → fUSD</option>
+        <option value="BtoA">fUSD → ZFL</option>
+      </select>
+      <div style="margin-top:10px"></div>
+      <label>Amount</label>
+      <input id="amount" type="number" placeholder="0.0" min="0">
+      <button id="swapBtn" disabled>Swap</button>
+    </div>
+
+    <div id="status"></div>
+    <div class="pool" id="pool"></div>
+    <div class="corner">Developed by Frianz 13</div>
+  </div>
+
+  <script>
+    // ====== CONTRACT ADDRESSES (Sepolia) ======
+    const ZFL = "0x5f1b0279bd3c72c0ed3772c9868917085ed7c93f";
+    const FUSD = "0x72e1d587f9da1265d67c85cb591268bb03e1584f";
+    const DEX = "0xc24340db25a8f5b94a6bce14c9694f6a17e3cb98";
+    const SEPOLIA_ID = 11155111;
+
+    // ====== ABI (only the functions we use) ======
+    const erc20Abi = [
+      "function balanceOf(address) view returns (uint256)",
+      "function approve(address,uint256) returns (bool)"
+    ];
+    const dexAbi = [
+      "function swapAtoB(uint256)",
+      "function swapBtoA(uint256)"
+    ];
+
+    let provider, signer, user;
+    const $ = id => document.getElementById(id);
+    const setStatus = m => $("status").textContent = m;
+
+    // ---- Connect to MetaMask ----
+    $("connectBtn").onclick = async () => {
+      if (!window.ethereum) { setStatus("⚠️ MetaMask not detected."); return; }
+      provider = new ethers.providers.Web3Provider(window.ethereum);
+      await provider.send("eth_requestAccounts", []);
+      const net = await provider.getNetwork();
+      if (net.chainId !== SEPOLIA_ID) { setStatus("⚠️ Please switch to the Sepolia network in MetaMask."); return; }
+      signer = provider.getSigner();
+      user = await signer.getAddress();
+      $("wallet").textContent = "Connected: " + user;
+      $("connectBtn").textContent = "Connected ✓";
+      $("swapBtn").disabled = false;
+      refresh();
+    };
+
+    // ---- Read wallet balances + DEX pool ----
+    async function refresh() {
+      const zfl = new ethers.Contract(ZFL, erc20Abi, provider);
+      const fusd = new ethers.Contract(FUSD, erc20Abi, provider);
+      const [bz, bf, pz, pf] = await Promise.all([
+        zfl.balanceOf(user), fusd.balanceOf(user),
+        zfl.balanceOf(DEX), fusd.balanceOf(DEX)
+      ]);
+      const fmt = x => (+ethers.utils.formatUnits(x, 18)).toLocaleString();
+      $("balZFL").textContent = fmt(bz);
+      $("balFUSD").textContent = fmt(bf);
+      $("pool").textContent = `DEX Pool: ${fmt(pz)} ZFL · ${fmt(pf)} fUSD`;
+    }
+
+    // ---- Swap (approve first, then swap) ----
+    $("swapBtn").onclick = async () => {
+      try {
+        const amt = $("amount").value;
+        if (!amt || +amt <= 0) { setStatus("Enter an amount first."); return; }
+        const amountWei = ethers.utils.parseUnits(amt, 18);
+        const dir = $("dir").value;
+        const tokenIn = dir === "AtoB" ? ZFL : FUSD;
+
+        $("swapBtn").disabled = true;
+
+        // 1) Approve: allow the DEX to take the token you're sending in
+        setStatus("1/2 Requesting approval… confirm in MetaMask.");
+        const token = new ethers.Contract(tokenIn, erc20Abi, signer);
+        await (await token.approve(DEX, amountWei)).wait();
+
+        // 2) Swap
+        setStatus("2/2 Swapping… confirm in MetaMask.");
+        const dex = new ethers.Contract(DEX, dexAbi, signer);
+        const tx = dir === "AtoB" ? await dex.swapAtoB(amountWei) : await dex.swapBtoA(amountWei);
+        await tx.wait();
+
+        setStatus("✅ Swap successful!");
+        refresh();
+      } catch (e) {
+        setStatus("❌ Failed: " + (e.reason || e.message || "check MetaMask"));
+      } finally {
+        $("swapBtn").disabled = false;
+      }
+    };
+  </script>
+</body>
+
+</html>
